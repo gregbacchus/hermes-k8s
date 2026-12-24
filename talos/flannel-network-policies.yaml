@@ -1,0 +1,16 @@
+# Make Talos's default Flannel CNI enforce NetworkPolicy (Talos 1.14+).
+# Without this, NetworkPolicies are accepted but ignored, and nothing forces Hermes through bot-marshal.
+# Source: https://docs.siderolabs.com/kubernetes-guides/cni/flannel
+#
+# Talos 1.13 uses the legacy machine config instead:
+#   cluster:
+#     network:
+#       cni:
+#         name: flannel
+#         flannel:
+#           kubeNetworkPoliciesEnabled: true
+#
+# Skip this file if you run Cilium or Calico: they enforce NetworkPolicy already.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+kubeNetworkPoliciesEnabled: true

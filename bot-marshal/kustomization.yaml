@@ -1,0 +1,14 @@
+# bot-marshal as Hermes's only way out. Adapted from gregbacchus/bot-marshal examples/kubernetes
+# (v0.14.0): no decision model, no stand-in agent pod, one Hermes profile, plus a namespace-wide deny.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hermes
+resources:
+  - marshal.yaml
+  - network-policies.yaml
+# Content-hashed names, so a config or profile change rolls the Deployment.
+configMapGenerator:
+  - name: marshal-config
+    files: [config.yaml]
+  - name: marshal-profiles
+    files: [profiles/hermes.yaml]

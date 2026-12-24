@@ -1,0 +1,61 @@
+# Route all Hermes egress through bot-marshal. Layer on top of values-talos.yaml.
+# The containment itself is bot-marshal/network-policies.yaml; this file points Hermes at marshal
+# and makes it trust marshal's CA.
+
+podLabels:
+  bot-marshal/agent: hermes    # matched by hermes-egress and marshal-ingress
+
+# Must stay off: the chart's policy always adds an internet rule (0.0.0.0/0), and
+# NetworkPolicies add up, so it would reopen the internet.
+networkPolicy:
+  enabled: false
+
+# The helm test Job's pod has no bot-marshal label, so default deny would leave it with no network.
+tests:
+  enabled: false
+
+extraEnv:
+  - { name: HTTPS_PROXY, value: "http://marshal:8081" }
+  - { name: HTTP_PROXY,  value: "http://marshal:8081" }
+  - { name: NO_PROXY,    value: "localhost,127.0.0.1" }
+  # marshal intercepts TLS, so every runtime must trust its CA.
+  # Hermes's Python trusts SSL_CERT_FILE on top of the system store; the others need the full bundle.
+  - { name: SSL_CERT_FILE,       value: /etc/ca-bundle/ca-bundle.crt }
+  - { name: REQUESTS_CA_BUNDLE,  value: /etc/ca-bundle/ca-bundle.crt }
+  - { name: CURL_CA_BUNDLE,      value: /etc/ca-bundle/ca-bundle.crt }
+  - { name: GIT_SSL_CAINFO,      value: /etc/ca-bundle/ca-bundle.crt }
+  - { name: PIP_CERT,            value: /etc/ca-bundle/ca-bundle.crt }
+  - { name: NODE_EXTRA_CA_CERTS, value: /etc/marshal-ca/ca.crt }
+
+extraInitContainers:
+  - name: ca-bundle
+    image: nousresearch/hermes-agent:v1.1.0
+    command: ["/bin/sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /etc/marshal-ca/ca.crt > /etc/ca-bundle/ca-bundle.crt"]
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10000
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: { drop: [ALL] }
+    volumeMounts:
+      - { name: marshal-ca, mountPath: /etc/marshal-ca, readOnly: true }
+      - { name: ca-bundle, mountPath: /etc/ca-bundle }
+
+# Full lists repeated on purpose: Helm replaces arrays, so this file owns them.
+extraVolumes:
+  - name: run-tmpfs
+    emptyDir: { medium: Memory, sizeLimit: 16Mi }
+  - name: tmp-tmpfs
+    emptyDir: { medium: Memory, sizeLimit: 64Mi }
+  - name: dshm
+    emptyDir: { medium: Memory, sizeLimit: 1Gi }
+  - name: marshal-ca           # the certificate only; the key stays in the marshal-ca Secret
+    configMap: { name: marshal-ca-cert }
+  - name: ca-bundle
+    emptyDir: { sizeLimit: 2Mi }
+extraVolumeMounts:
+  - { name: run-tmpfs, mountPath: /run }
+  - { name: tmp-tmpfs, mountPath: /tmp }
+  - { name: dshm, mountPath: /dev/shm }
+  - { name: marshal-ca, mountPath: /etc/marshal-ca, readOnly: true }
+  - { name: ca-bundle, mountPath: /etc/ca-bundle, readOnly: true }

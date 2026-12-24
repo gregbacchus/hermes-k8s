@@ -1,0 +1,12 @@
+# One namespace for marshal and Hermes: bot-marshal's NetworkPolicies match pods by label
+# within their own namespace. Pod Security "restricted" is enforced here (Talos's cluster
+# default is only "baseline").
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hermes
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

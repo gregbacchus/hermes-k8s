@@ -1,0 +1,5 @@
+# The marshal CA key and anything secret never go in git.
+ca/
+*.key
+secrets/
+.env

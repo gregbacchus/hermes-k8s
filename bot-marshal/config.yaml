@@ -1,0 +1,37 @@
+# marshal's configuration. Mounted at /etc/bot-marshal/config.yaml; profiles/ sits beside it.
+listeners:
+  explicit:
+    # Hermes's port. listener_port identity plus the marshal-ingress policy make it Hermes's alone.
+    listen: ["0.0.0.0:8081"]
+  management:
+    # Beyond loopback so the kubelet's probes reach /v1/healthz. Reload needs the key.
+    listen: "0.0.0.0:9092"
+    api_key_env: MARSHAL_MANAGEMENT_KEY
+
+tls:
+  ca_cert: /etc/bot-marshal/ca/ca.crt
+  ca_key: /etc/bot-marshal/ca/ca.key
+
+upstream:
+  deny_cidrs:
+    - "169.254.0.0/16"
+    - "127.0.0.0/8"
+    - "::1/128"
+  # Public addresses only: Hermes can't use marshal to reach the cluster or your LAN.
+  # A local model server on your LAN would need this relaxed, or its address allowed.
+  allow_private: false
+
+# Only needed for interactive OAuth2 grants; harmless otherwise.
+state_dir: /var/lib/bot-marshal/state
+
+# Unattributed traffic: nothing allowed.
+profile:
+  default_action: deny
+
+identities:
+  resolvers:
+    - type: listener_port
+      map:
+        - { port: 8081, identity: hermes, profile: hermes }
+  unidentified:
+    action: allow_with_profile

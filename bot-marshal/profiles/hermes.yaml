@@ -1,0 +1,41 @@
+# What Hermes may reach. Everything else is denied.
+# Real credentials live in the marshal-env Secret and are injected here; Hermes never holds them.
+default_action: deny
+policy:
+  - layer: allowlist
+    allow:
+      domains:
+        - "openrouter.ai"        # LLM provider (swap for yours; see the alternatives below)
+        - "api.github.com"       # GitHub API, if Hermes works on your repos
+        - "github.com"           # git over HTTPS
+    on_match: allow
+    on_miss: deny
+
+request_transforms:
+  secrets:
+    - name: OPENROUTER
+      source: { type: env, var: OPENROUTER_API_KEY }
+      inject: { type: bearer }
+      rules: [{ host: "openrouter.ai" }]
+    # Remove these two if Hermes shouldn't touch GitHub.
+    - name: GITHUB_API
+      source: { type: env, var: GITHUB_TOKEN }
+      inject: { type: bearer }
+      rules: [{ host: "api.github.com" }]
+    - name: GITHUB_GIT
+      source: { type: env, var: GITHUB_TOKEN }
+      inject: { type: basic, username: "x-access-token" }
+      rules: [{ host: "github.com" }]
+
+# Alternatives (from bot-marshal docs/configuration/secret-injection-examples.md):
+#
+# Anthropic: allow "api.anthropic.com", then
+#   request_transforms:
+#     set_headers: { anthropic-version: "2023-06-01" }
+#     secrets:
+#       - name: ANTHROPIC
+#         source: { type: env, var: ANTHROPIC_API_KEY }
+#         inject: { type: header, name: "x-api-key" }
+#         rules: [{ host: "api.anthropic.com" }]
+#
+# OpenAI: allow "api.openai.com", then a bearer secret from OPENAI_API_KEY with rules [{ host: "api.openai.com" }].

@@ -1,0 +1,62 @@
+# Policies add up: a pod's traffic is allowed if ANY policy selecting it allows it.
+#
+# 1. default-deny-except-marshal: every pod in the namespace except marshal gets no ingress and no egress.
+# 2. hermes-egress: pods labelled bot-marshal/agent may reach marshal and cluster DNS, nothing else.
+# 3. marshal-ingress: only those pods reach marshal's proxy port. The management port gets no rule,
+#    so only kubelet probes reach it (check your CNI lets probes through).
+# marshal itself has no egress policy, so it can reach the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-except-marshal
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: NotIn, values: [marshal] }
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hermes-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: bot-marshal/agent, operator: Exists }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: marshal
+      ports:
+        - { port: 8081, protocol: TCP }
+    # DNS, so Hermes can resolve "marshal". To close DNS as a leak path, delete this rule
+    # and set HTTPS_PROXY to marshal's Service IP in hermes/values-bot-marshal.yaml.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: marshal-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: marshal
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              bot-marshal/agent: hermes
+      ports:
+        - { port: 8081, protocol: TCP }

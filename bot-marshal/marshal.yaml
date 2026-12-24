@@ -1,0 +1,103 @@
+# marshal as a Deployment that Hermes uses as its proxy. Adapted from bot-marshal's
+# examples/kubernetes/marshal.yaml. Create the marshal-ca and marshal-env Secrets first (see README).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: marshal
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: marshal-state
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marshal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: marshal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: marshal
+    spec:
+      serviceAccountName: marshal
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        # Not the default "Always": that loosens state_dir's 0700 and marshal then refuses it.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: marshal
+          # The plain distroless image: no decision model needed for Hermes. Pin the version.
+          image: ghcr.io/gregbacchus/marshal:0.14.0
+          args: ["--config", "/etc/bot-marshal/config.yaml", "serve"]
+          env:
+            - { name: MARSHAL_LOG_SINK, value: stdout }
+            - { name: MARSHAL_LOG_FORMAT, value: json }
+          envFrom:
+            - secretRef:
+                name: marshal-env
+          ports:
+            - { name: agent, containerPort: 8081 }
+            - { name: management, containerPort: 9092 }
+          startupProbe:
+            httpGet: { path: /v1/healthz, port: management }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /v1/healthz, port: management }
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket: { port: agent }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: config, mountPath: /etc/bot-marshal/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: profiles, mountPath: /etc/bot-marshal/profiles, readOnly: true }
+            - { name: ca, mountPath: /etc/bot-marshal/ca, readOnly: true }
+            - { name: state, mountPath: /var/lib/bot-marshal }
+      volumes:
+        - name: config
+          configMap: { name: marshal-config }
+        - name: profiles
+          configMap: { name: marshal-profiles }
+        - name: ca
+          secret:
+            secretName: marshal-ca
+            defaultMode: 0440
+        - name: state
+          persistentVolumeClaim: { claimName: marshal-state }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marshal
+spec:
+  selector:
+    app.kubernetes.io/name: marshal
+  ports:
+    - { name: agent, port: 8081, targetPort: agent }

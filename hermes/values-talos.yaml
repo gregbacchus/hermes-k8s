@@ -1,0 +1,71 @@
+# Hermes Agent on Talos: hardened base values for jyje/hermes-agent-helm 1.35.0.
+# Built from the chart's own values-hardened.yaml (Pod Security "restricted", CI-verified upstream).
+# Always install together with values-bot-marshal.yaml (see README).
+
+image:
+  repository: nousresearch/hermes-agent
+  tag: v1.1.0 # = stable/latest as of 2026-12-23. Pin a digest for exactness.
+
+# Secrets come from your own hermes-env Secret. Helm merges maps, so null removes the
+# chart's default OPENAI_API_KEY=sk-REPLACE_ME from the Secret it creates.
+env:
+  OPENAI_API_KEY: null
+extraEnvFrom:
+  - secretRef:
+      name: hermes-env
+
+config:
+  model:
+    provider: openrouter # match bot-marshal/profiles/hermes.yaml
+    default: qwen/qwen4-35b-a3b # your model id
+  terminal:
+    backend: local # Talos has no Docker daemon, so the docker sandbox backend is out
+
+controller:
+  type: deployment # Recreate rollout; Hermes is single-writer on its RWO volume
+replicaCount: 1
+
+persistence:
+  enabled: true
+  storageClass: "" # your default StorageClass; block-backed, not NFS (SQLite WAL)
+  size: 5Gi
+
+# Webapp (9120) replaces the deprecated dashboard (9119). A non-loopback bind needs a sign-in:
+# basic auth from hermes-env, reached only through kubectl port-forward.
+dashboard:
+  enabled: false
+webapp:
+  enabled: true
+  publicUrl: http://localhost:9120
+
+resources:
+  requests: { cpu: 250m, memory: 1Gi }
+  limits: { cpu: "2", memory: 4Gi } # docs: 1 GB min, 2-4 GB recommended; more with browser tools
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10000
+  runAsGroup: 10000
+  fsGroup: 10000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+serviceAccount:
+  automountServiceAccountToken: false # the chart's default; stated here so it stays that way
+
+# Helm replaces arrays wholesale: values-bot-marshal.yaml repeats these and adds its own.
+extraVolumes:
+  - name: run-tmpfs # s6-overlay must exec from /run
+    emptyDir: { medium: Memory, sizeLimit: 16Mi }
+  - name: tmp-tmpfs
+    emptyDir: { medium: Memory, sizeLimit: 64Mi }
+  - name: dshm # Chromium for browser tools (docker's --shm-size=1g)
+    emptyDir: { medium: Memory, sizeLimit: 1Gi }
+extraVolumeMounts:
+  - { name: run-tmpfs, mountPath: /run }
+  - { name: tmp-tmpfs, mountPath: /tmp }
+  - { name: dshm, mountPath: /dev/shm }
