@@ -268,6 +268,33 @@ config:
   enabled: true
   data: {}
   annotations: {}
+  ## Rendered as HERMES_HOME/config.yaml by a bootstrap init container on first
+  ## boot (existing file is never overwritten). `raw` takes precedence over
+  ## `values` when both are set. Override individual keys under `values` to
+  ## customise without replacing the whole file.
+  raw: ""
+  values:
+    database:
+      journal_mode: "wal"
+    model:
+      default: "anthropic/claude-sonnet-5.6"
+      provider: "auto"
+      base_url: "https://openrouter.ai/api/v1"
+    terminal:
+      backend: "local"
+      cwd: "."
+      timeout: 180
+    agent:
+      max_turns: 500
+      verbose: false
+    compression:
+      enabled: true
+      threshold: 0.50
+      target_ratio: 0.20
+      protect_last_n: 20
+    display:
+      tool_progress: "all"
+      interim_assistant_messages: true
 
 secret:
   enabled: false

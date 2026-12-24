@@ -11,8 +11,16 @@ metadata:
   annotations:
     {{- toYaml $ann | nindent 4 }}
   {{- end }}
-  {{- with .Values.config.data }}
 data:
+  {{- with .Values.config.data }}
   {{- toYaml . | nindent 2 }}
+  {{- end }}
+  {{- if or .Values.config.raw .Values.config.values }}
+  config.yaml: |
+    {{- if .Values.config.raw }}
+    {{- .Values.config.raw | nindent 4 }}
+    {{- else }}
+    {{- toYaml .Values.config.values | nindent 4 }}
+    {{- end }}
   {{- end }}
 {{- end }}

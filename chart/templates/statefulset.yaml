@@ -98,6 +98,34 @@ spec:
         {{- with .Values.gateway.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+        {{- if and .Values.config.enabled (or .Values.config.raw .Values.config.values) }}
+        - name: bootstrap-config
+          configMap:
+            name: {{ include "hermes.fullname" . }}
+        {{- end }}
+      {{- if and .Values.config.enabled (or .Values.config.raw .Values.config.values) }}
+      initContainers:
+        - name: bootstrap-config
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              dest="{{ .Values.gateway.persistence.mountPath }}/config.yaml"
+              mkdir -p "{{ .Values.gateway.persistence.mountPath }}"
+              [ -f "$dest" ] || cp /bootstrap/config.yaml "$dest"
+          volumeMounts:
+            - name: gateway-data
+              mountPath: {{ .Values.gateway.persistence.mountPath | quote }}
+            - name: bootstrap-config
+              mountPath: /bootstrap
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [DAC_OVERRIDE]
+      {{- end }}
       containers:
         - name: gateway
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
