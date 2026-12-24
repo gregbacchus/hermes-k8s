@@ -11,7 +11,7 @@ Hermes Agent on the Talos home-lab cluster, with bot-marshal as its only way to 
 
 ```
              ┌──────────────── namespace: hermes (PSS restricted) ────────────────┐
- you ──port-forward 9120──▶ hermes-agent ──HTTPS_PROXY :8081──▶ marshal ──▶ allowlisted hosts
+ you ──NodePort 30920────▶ hermes-agent ──HTTPS_PROXY :8081──▶ marshal ──▶ allowlisted hosts
              │   (no other egress, no ingress)                (CA, secrets,     (openrouter.ai,
              │                                                 allowlist)        github.com …)
              └─────────────────────────────────────────────────────────────────────┘
@@ -28,6 +28,7 @@ Paperclip is out of scope for now (see [Later: Paperclip](#later-paperclip)).
 | `bot-marshal/` | kustomization: marshal Deployment, config, Hermes profile, NetworkPolicies |
 | `hermes/values-talos.yaml` | hardened Hermes values (image, storage, Webapp, security context) |
 | `hermes/values-bot-marshal.yaml` | proxy settings, CA trust, labels for the policies |
+| `access/webapp.yaml` | NodePort 30920 for the Webapp, LAN-only; NetBird rule ready to uncomment |
 
 ## Prerequisites
 
@@ -146,12 +147,27 @@ If the first command gets a response, NetworkPolicy isn't enforced: go back to s
 
 ## 7. Use it
 
+Set your LAN subnet in `access/webapp.yaml` (the `ipBlock` line), then:
+
 ```nu
-kubectl -n hermes port-forward deploy/hermes-agent 9120:9120
+kubectl -n hermes apply -f access/webapp.yaml
+
+# The node running Hermes: externalTrafficPolicy Local means only that node answers on 30920.
+let node = (kubectl -n hermes get pod -l app.kubernetes.io/name=hermes-agent -o jsonpath="{.items[0].status.hostIP}")
+print $"http://($node):30920"
 ```
 
-Open http://localhost:9120 and sign in as `greg` with the password from step 4. The old dashboard on
-9119 is deprecated upstream and left off.
+Open that address and sign in as `greg` with the password from step 4. The old dashboard on 9119 is
+deprecated upstream and left off.
+
+Plain `http://` to a LAN IP works, but browsers switch off secure-context features there: Hermes's
+Agent Screen viewer, microphone, clipboard paste and notifications. `kubectl -n hermes port-forward
+svc/hermes-webapp 9120:9120` and http://localhost:9120 keeps them, as does HTTPS later.
+
+**Later, through NetBird:** uncomment the NetBird rule in `access/webapp.yaml`, matching your
+NetBird pod's namespace and labels, and reach `hermes-webapp.hermes.svc:9120` (or its ClusterIP)
+over NetBird. Once that works you can set the Service `type: ClusterIP` and delete the LAN rule, so
+nothing on the LAN can reach it directly.
 
 Hermes's CLI inside the pod:
 
@@ -177,8 +193,9 @@ check the chart's changelog, rerun step 5. One gateway per data volume, so the r
 - **The chart's own NetworkPolicy stays off.** It always adds an internet rule (`0.0.0.0/0`), and
   policies add up, so turning it on would reopen the internet whatever the other policies say.
 - **One namespace.** bot-marshal's policies match pods by label inside their own namespace.
-- **`terminal.backend: local`.** Talos has no Docker daemon, so Hermes runs tool commands in its own
-  container. The pod's lockdown is the sandbox: non-root uid 10000, read-only root filesystem, no
+- **`terminal.backend: local`.** Hermes runs tool commands in its own container. The Docker backend
+  would need a privileged Docker-in-Docker sidecar sharing `/opt/data` (a separate DinD service can't
+  see Hermes's bind-mount paths), which would drop the namespace to Pod Security `privileged`. The pod's lockdown is the sandbox: non-root uid 10000, read-only root filesystem, no
   capabilities, no service-account token, no network but marshal.
 - **CA trust.** marshal intercepts TLS. Hermes's Python trusts `SSL_CERT_FILE` on top of the system
   store; git, curl and pip get a bundle built by an init container; Node gets `NODE_EXTRA_CA_CERTS`.
@@ -223,5 +240,5 @@ Hermes profile with `marshal config check` (v0.14.0 source); a local marshal run
 allowed `openrouter.ai`, refused `example.com`, and loaded all three injected secrets.
 
 Not checked: a real `helm template` render, an install on Talos, the `ghcr.io/gregbacchus/marshal:0.14.0`
-image tag being published, Hermes starting with a placeholder provider key, and port-forward reaching
-the Webapp through the deny-all ingress policy. Step 6 is the test for the important part.
+image tag being published, Hermes starting with a placeholder provider key, and the NodePort with
+`externalTrafficPolicy: Local` matching the LAN rule under Flannel's policy enforcement. Step 6 is the test for the important part.

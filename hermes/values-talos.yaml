@@ -19,7 +19,7 @@ config:
     provider: openrouter # match bot-marshal/profiles/hermes.yaml
     default: qwen/qwen4-35b-a3b # your model id
   terminal:
-    backend: local # Talos has no Docker daemon, so the docker sandbox backend is out
+    backend: local # commands run in this hardened container; a Docker sandbox would need a privileged DinD sidecar
 
 controller:
   type: deployment # Recreate rollout; Hermes is single-writer on its RWO volume
@@ -31,12 +31,12 @@ persistence:
   size: 5Gi
 
 # Webapp (9120) replaces the deprecated dashboard (9119). A non-loopback bind needs a sign-in:
-# basic auth from hermes-env, reached only through kubectl port-forward.
+# basic auth from hermes-env. Reached through the NodePort in access/webapp.yaml (or port-forward).
 dashboard:
   enabled: false
 webapp:
   enabled: true
-  publicUrl: http://localhost:9120
+  publicUrl: "" # empty: NodePort and NetBird use plain IPs; set an https URL once you add TLS
 
 resources:
   requests: { cpu: 250m, memory: 1Gi }

@@ -1,0 +1,56 @@
+# How you reach the Hermes Webapp (port 9120).
+# Apply after Hermes is installed:  kubectl -n hermes apply -f access/webapp.yaml
+#
+# Now:   NodePort 30920 on the node running Hermes, from your LAN only.
+# Later: NetBird, using this Service's ClusterIP (see the commented rule below).
+#
+# The chart's own Service can't pin a nodePort, so this file owns the Service
+# (leave the chart's service.enabled off).
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes-webapp
+  namespace: hermes
+spec:
+  type: NodePort
+  # Keeps your laptop's IP as the source, so the LAN rule below can match it.
+  # Trade-off: only the node running the Hermes pod answers on 30920.
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: hermes-agent
+    app.kubernetes.io/instance: hermes-agent
+  ports:
+    - name: webapp
+      port: 9120
+      targetPort: 9120
+      nodePort: 30920
+      protocol: TCP
+---
+# Hermes's pod is deny-all by default (bot-marshal/network-policies.yaml). Policies add up,
+# so this opens only 9120, only from the sources listed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hermes-webapp-ingress
+  namespace: hermes
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hermes-agent
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 192.168.1.0/24          # REPLACE with your LAN subnet
+        # Later, NetBird: uncomment and match your NetBird pod's namespace and labels
+        # (kubectl get pods -A -l <label> --show-labels). Then reach
+        # http://<hermes-webapp ClusterIP or hermes-webapp.hermes.svc>:9120 over NetBird,
+        # and you can switch the Service to type ClusterIP and drop the LAN rule.
+        # - namespaceSelector:
+        #     matchLabels:
+        #       kubernetes.io/metadata.name: netbird
+        #   podSelector:
+        #     matchLabels:
+        #       app.kubernetes.io/name: netbird
+      ports:
+        - { port: 9120, protocol: TCP }
